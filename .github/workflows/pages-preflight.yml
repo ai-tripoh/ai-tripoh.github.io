@@ -1,0 +1,47 @@
+name: TripOh Pages artifact preflight (no deployment)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pages-preflight.yml'
+      - '.github/workflows/approved-release.yml'
+      - 'scripts/verify-pages-artifact.py'
+      - 'scripts/package.py'
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: "Exact current upstream main SHA for final approval; blank uses review candidate"
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build exact public candidate or upstream main
+        env:
+          REQUESTED: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          sha=e665745e038777487f519ff127698b0648c1cae5
+          if [[ -n "$REQUESTED" ]]; then
+            [[ "$REQUESTED" =~ ^[0-9a-f]{40}$ ]]
+            [[ "$(git ls-remote https://github.com/ohyaksa/tripoh.git refs/heads/main | cut -f1)" == "$REQUESTED" ]]
+            sha="$REQUESTED"
+          fi
+          git init "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" fetch --depth=1 https://github.com/ohyaksa/tripoh.git "$sha"
+          git -C "$RUNNER_TEMP/upstream" checkout --detach FETCH_HEAD
+          python3 scripts/package.py --source "$RUNNER_TEMP/upstream" --sha "$sha" --output "$RUNNER_TEMP/tripoh-package"
+      - name: Create official Pages-format artifact without deploy rights
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b
+        with:
+          name: tripoh-preflight-only
+          path: ${{ runner.temp }}/tripoh-package
+          retention-days: 1
+      - name: Validate exact archive file paths and bytes
+        run: python3 scripts/verify-pages-artifact.py --root "$RUNNER_TEMP/tripoh-package" --archive "$RUNNER_TEMP/artifact.tar"
