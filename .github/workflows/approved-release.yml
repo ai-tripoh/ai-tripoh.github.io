@@ -50,6 +50,14 @@ jobs:
         with:
           path: ${{ runner.temp }}/tripoh-package
           retention-days: 1
+      - name: Enforce approved full Pages publication digest
+        env:
+          APPROVED_PUBLISH_DIGEST: ${{ vars.TRIPOH_APPROVED_PUBLISH_DIGEST }}
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED_PUBLISH_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          python3 scripts/verify-pages-artifact.py --root "$RUNNER_TEMP/tripoh-package" --archive "$RUNNER_TEMP/artifact.tar" | tee "$RUNNER_TEMP/pages-report"
+          grep -Fx "Publish digest v1: $APPROVED_PUBLISH_DIGEST" "$RUNNER_TEMP/pages-report"
   deploy:
     if: github.repository == 'ai-tripoh/ai-tripoh.github.io' && github.ref == 'refs/heads/main'
     needs: package
