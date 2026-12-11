@@ -38,18 +38,22 @@ jobs:
           const root=path.join(process.env.RUNNER_TEMP,'tripoh-package');
           const mime={'.html':'text/html; charset=utf-8','.mjs':'text/javascript','.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml'};
           async function serve(prefix,host){
+            let outage=false;
             const server=createServer(async(req,res)=>{
+              if(outage){req.socket.destroy();return;}
+              res.setHeader('Cache-Control','no-store');
               const url=new URL(req.url,'http://localhost');
               if(url.pathname==='/other/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Sibling fixture</title>');return;}
               let p=url.pathname;
               if(prefix!=='/' && p.startsWith(prefix)) p='/lite/'+p.slice(prefix.length);
               if(p.endsWith('/'))p+='index.html';
+              if(p==='/lite/src/ui.mjs'){res.setHeader('Content-Type','text/javascript');res.end('/* fixture: no production connection */');return;}
               const target=path.resolve(root,'.'+p);
               if(!target.startsWith(root+path.sep)){res.writeHead(403);res.end();return;}
               try{const b=await fs.readFile(target);res.setHeader('Content-Type',mime[path.extname(target)]||'text/plain');res.end(b);}catch{res.writeHead(404);res.end();}
             });
             await new Promise((resolve,reject)=>server.listen(0,host,resolve).once('error',reject));
-            return {server,origin:'http://'+host+':'+server.address().port};
+            return {server,origin:'http://'+host+':'+server.address().port,disconnect(){outage=true;}};
           }
           (async()=>{
             const old=await serve('/tripoh/lite/','127.0.0.1');
@@ -92,9 +96,10 @@ jobs:
                 assert.equal(actual,name);
               }
               console.log('PASS: identical record keys remain independent');
+              fresh.disconnect();
               await ctx.setOffline(true);
               await newPage.reload();
-              await newPage.getByText('TripOh',{exact:false}).first().waitFor({timeout:10000});
+              await newPage.getByRole('heading',{name:'인터넷 연결을 확인하세요'}).waitFor({timeout:10000});
               assert.match(await newPage.title(),/오프라인/);
               console.log('PASS: new origin reload opens public offline fallback');
             }finally{if(browser)await browser.close();old.server.close();fresh.server.close();}
