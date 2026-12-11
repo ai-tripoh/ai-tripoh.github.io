@@ -1,0 +1,67 @@
+name: TripOh approved Pages release
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: "Exact approved upstream main commit (40 hex)"
+        required: true
+        type: string
+      confirmation:
+        description: "Enter PUBLISH only after owner release approval"
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: tripoh-pages-release
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.repository == 'ai-tripoh/ai-tripoh.github.io' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check owner approval lock and build exact public main revision
+        env:
+          REQUESTED_SHA: ${{ inputs.source_sha }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED_SHA: ${{ vars.TRIPOH_APPROVED_SOURCE_SHA }}
+          APPROVED_DIGEST: ${{ vars.TRIPOH_APPROVED_RUNTIME_DIGEST }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CONFIRMATION" == PUBLISH ]]
+          [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$APPROVED_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$REQUESTED_SHA" == "$APPROVED_SHA" ]]
+          actual=$(git ls-remote https://github.com/ohyaksa/tripoh.git refs/heads/main | cut -f1)
+          [[ "$actual" == "$APPROVED_SHA" ]]
+          git init "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" fetch --depth=1 https://github.com/ohyaksa/tripoh.git "$APPROVED_SHA"
+          git -C "$RUNNER_TEMP/upstream" checkout --detach FETCH_HEAD
+          python3 scripts/package.py --source "$RUNNER_TEMP/upstream" --sha "$APPROVED_SHA" --output "$RUNNER_TEMP/tripoh-package" | tee "$RUNNER_TEMP/package-report"
+          grep -Fx "Runtime digest: $APPROVED_DIGEST" "$RUNNER_TEMP/package-report"
+      - name: Upload approved Pages artifact
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b
+        with:
+          path: ${{ runner.temp }}/tripoh-package
+          retention-days: 1
+  deploy:
+    if: github.repository == 'ai-tripoh/ai-tripoh.github.io' && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy approved artifact
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
