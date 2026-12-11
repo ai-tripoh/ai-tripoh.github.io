@@ -1,0 +1,108 @@
+name: TripOh independent origin isolation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/origin-isolation.yml'
+permissions:
+  contents: read
+jobs:
+  origin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build pinned review package
+        env:
+          SOURCE_SHA: e665745e038777487f519ff127698b0648c1cae5
+        run: |
+          git init "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" fetch --depth=1 https://github.com/ohyaksa/tripoh.git "$SOURCE_SHA"
+          git -C "$RUNNER_TEMP/upstream" checkout --detach FETCH_HEAD
+          python3 scripts/package.py --source "$RUNNER_TEMP/upstream" --sha "$SOURCE_SHA" --output "$RUNNER_TEMP/tripoh-package"
+      - name: Install isolated browser test runner
+        run: |
+          cd "$RUNNER_TEMP"
+          npm install --no-save --ignore-scripts playwright@1.51.1
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Test origin boundary using fixture data only
+        run: |
+          cd "$RUNNER_TEMP"
+          cat > origin-test.cjs <<'NODE'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          const {createServer}=require('node:http');
+          const fs=require('node:fs/promises');
+          const path=require('node:path');
+          const root=path.join(process.env.RUNNER_TEMP,'tripoh-package');
+          const mime={'.html':'text/html; charset=utf-8','.mjs':'text/javascript','.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml'};
+          async function serve(prefix,host){
+            let outage=false;
+            const server=createServer(async(req,res)=>{
+              if(outage){req.socket.destroy();return;}
+              res.setHeader('Cache-Control','no-store');
+              const url=new URL(req.url,'http://localhost');
+              if(url.pathname==='/other/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Sibling fixture</title>');return;}
+              let p=url.pathname;
+              if(prefix!=='/' && p.startsWith(prefix)) p='/lite/'+p.slice(prefix.length);
+              if(p.endsWith('/'))p+='index.html';
+              if(p==='/lite/src/ui.mjs'){res.setHeader('Content-Type','text/javascript');res.end('/* fixture: no production connection */');return;}
+              const target=path.resolve(root,'.'+p);
+              if(!target.startsWith(root+path.sep)){res.writeHead(403);res.end();return;}
+              try{const b=await fs.readFile(target);res.setHeader('Content-Type',mime[path.extname(target)]||'text/plain');res.end(b);}catch{res.writeHead(404);res.end();}
+            });
+            await new Promise((resolve,reject)=>server.listen(0,host,resolve).once('error',reject));
+            return {server,origin:'http://'+host+':'+server.address().port,disconnect(){outage=true;}};
+          }
+          (async()=>{
+            const old=await serve('/tripoh/lite/','127.0.0.1');
+            const fresh=await serve('/','127.0.0.1');
+            let browser;
+            try{
+              browser=await chromium.launch({headless:true});
+              const ctx=await browser.newContext();
+              const allowed=new Set([old.origin,fresh.origin]);
+              await ctx.route('**/*',r=>{let u=new URL(r.request().url());return allowed.has(u.origin)?r.continue():r.abort();});
+              const oldPage=await ctx.newPage(),newPage=await ctx.newPage(),sibling=await ctx.newPage();
+              await oldPage.goto(old.origin+'/tripoh/lite/index.html');
+              await newPage.goto(fresh.origin+'/');
+              await newPage.waitForURL(fresh.origin+'/lite/');
+              await sibling.goto(old.origin+'/other/');
+              const scope={projectId:'demo-tripoh-lite',kind:'guest',localId:'fixture-user',tripId:'fixture-trip'};
+              const now=Date.now();
+              for(const p of [oldPage,newPage]) await p.waitForFunction(()=>document.querySelector('#pwaState')?.textContent.includes('기본 오프라인 화면 준비 완료'));
+              await oldPage.evaluate(async({scope,now})=>{
+                const s=await import('./src/offline-store.mjs');
+                await s.prepareOfflineSnapshot({scope,now,authorizedAt:now,serverAuthorized:true,guestAccepted:true,data:{trip:{name:'old fixture'},schedules:[],notices:[],photos:[]}});
+                localStorage.setItem('origin-fixture','old');
+                await caches.open('old-origin-marker');
+              },{scope,now});
+              const peer=await sibling.evaluate(async()=>({local:localStorage.getItem('origin-fixture'),cache:await caches.has('old-origin-marker'),db:(await indexedDB.databases()).some(x=>x.name==='tripoh-offline-v1'),controlled:!!navigator.serviceWorker.controller}));
+              assert.deepEqual(peer,{local:'old',cache:true,db:true,controlled:false});
+              console.log('PASS: shared-origin sibling sees storage despite scoped worker');
+              const isolated=await newPage.evaluate(async({scope,now})=>{
+                const s=await import('./src/offline-store.mjs');
+                return {snapshot:(await s.readOfflineSnapshot(scope,now+1)).reason,local:localStorage.getItem('origin-fixture'),cache:await caches.has('old-origin-marker'),scope:(await navigator.serviceWorker.ready).scope,og:document.querySelector('meta[property="og:image"]').content};
+              },{scope,now});
+              assert.deepEqual(isolated,{snapshot:'missing',local:null,cache:false,scope:fresh.origin+'/lite/',og:'https://ai-tripoh.github.io/lite/icons/tripoh-invite.jpg'});
+              console.log('PASS: separate origin blocks old snapshot, localStorage and cache; worker and OG use intended paths');
+              await newPage.evaluate(async({scope,now})=>{
+                const s=await import('./src/offline-store.mjs');
+                await s.prepareOfflineSnapshot({scope,now,authorizedAt:now,serverAuthorized:true,guestAccepted:true,data:{trip:{name:'new fixture'},schedules:[],notices:[],photos:[]}});
+              },{scope,now});
+              for(const [p,name] of [[oldPage,'old fixture'],[newPage,'new fixture']]){
+                const actual=await p.evaluate(async({scope,now})=>(await (await import('./src/offline-store.mjs')).readOfflineSnapshot(scope,now+2)).payload.trip.name,{scope,now});
+                assert.equal(actual,name);
+              }
+              console.log('PASS: identical record keys remain independent');
+              fresh.disconnect();
+              await ctx.setOffline(true);
+              await newPage.reload();
+              await newPage.getByRole('heading',{name:'인터넷 연결을 확인하세요'}).waitFor({timeout:10000});
+              assert.match(await newPage.title(),/오프라인/);
+              console.log('PASS: new origin reload opens public offline fallback');
+            }finally{if(browser)await browser.close();old.server.close();fresh.server.close();}
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          NODE
+          node origin-test.cjs
