@@ -1,0 +1,29 @@
+name: TripOh independent hosting package review
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch exact candidate without credentials
+        env:
+          SOURCE_SHA: e665745e038777487f519ff127698b0648c1cae5
+        run: |
+          git init "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" fetch --depth=1 https://github.com/ohyaksa/tripoh.git "$SOURCE_SHA"
+          git -C "$RUNNER_TEMP/upstream" checkout --detach FETCH_HEAD
+          python3 scripts/package.py --source "$RUNNER_TEMP/upstream" --sha "$SOURCE_SHA" --output "$RUNNER_TEMP/tripoh-package"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tripoh-review-package
+          path: ${{ runner.temp }}/tripoh-package
+          retention-days: 3
+          include-hidden-files: true
+          if-no-files-found: error
