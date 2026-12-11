@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: "Exact current upstream main SHA for final approval; blank uses review candidate"
+        description: "Exact current upstream main SHA for final approval; blank uses pinned release baseline"
         required: false
         type: string
 permissions:
@@ -22,17 +22,15 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Build exact public candidate or upstream main
+      - name: Build exact current upstream main
         env:
           REQUESTED: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
-          sha=e665745e038777487f519ff127698b0648c1cae5
-          if [[ -n "$REQUESTED" ]]; then
-            [[ "$REQUESTED" =~ ^[0-9a-f]{40}$ ]]
-            [[ "$(git ls-remote https://github.com/ohyaksa/tripoh.git refs/heads/main | cut -f1)" == "$REQUESTED" ]]
-            sha="$REQUESTED"
-          fi
+          sha=661114267ed223e8121488e93d55cbbfa5888889
+          if [[ -n "$REQUESTED" ]]; then sha="$REQUESTED"; fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git ls-remote https://github.com/ohyaksa/tripoh.git refs/heads/main | cut -f1)" == "$sha" ]]
           git init "$RUNNER_TEMP/upstream"
           git -C "$RUNNER_TEMP/upstream" fetch --depth=1 https://github.com/ohyaksa/tripoh.git "$sha"
           git -C "$RUNNER_TEMP/upstream" checkout --detach FETCH_HEAD
