@@ -22,15 +22,20 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Build exact current upstream main
+      - name: Build exact candidate for PR or current upstream main for manual approval
         env:
           REQUESTED: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
           sha=661114267ed223e8121488e93d55cbbfa5888889
-          if [[ -n "$REQUESTED" ]]; then sha="$REQUESTED"; fi
+          if [[ "${{ github.event_name }}" == pull_request ]]; then
+            # Review exact isolated V47 candidate only; never a production approval.
+            sha=d701556beefba34e426ab92f960dc20ebd3dbd06
+          else
+            if [[ -n "$REQUESTED" ]]; then sha="$REQUESTED"; fi
+            [[ "$(git ls-remote https://github.com/ohyaksa/tripoh.git refs/heads/main | cut -f1)" == "$sha" ]]
+          fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$(git ls-remote https://github.com/ohyaksa/tripoh.git refs/heads/main | cut -f1)" == "$sha" ]]
           git init "$RUNNER_TEMP/upstream"
           git -C "$RUNNER_TEMP/upstream" fetch --depth=1 https://github.com/ohyaksa/tripoh.git "$sha"
           git -C "$RUNNER_TEMP/upstream" checkout --detach FETCH_HEAD
