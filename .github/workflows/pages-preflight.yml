@@ -30,7 +30,7 @@ jobs:
           sha=661114267ed223e8121488e93d55cbbfa5888889
           if [[ "${{ github.event_name }}" == pull_request ]]; then
             # Review exact isolated V47 candidate only; never a production approval.
-            sha=d701556beefba34e426ab92f960dc20ebd3dbd06
+            sha=dc0caa8d5c78c1d8404c251d82a0070d69ffeac5
           else
             if [[ -n "$REQUESTED" ]]; then sha="$REQUESTED"; fi
             [[ "$(git ls-remote https://github.com/ohyaksa/tripoh.git refs/heads/main | cut -f1)" == "$sha" ]]
