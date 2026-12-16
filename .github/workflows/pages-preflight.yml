@@ -27,7 +27,7 @@ jobs:
           REQUESTED: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
-          sha=661114267ed223e8121488e93d55cbbfa5888889
+          sha=7a097261b8afc81570ad34971b8ca63651994c35
           if [[ -n "$REQUESTED" ]]; then sha="$REQUESTED"; fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           [[ "$(git ls-remote https://github.com/ohyaksa/tripoh.git refs/heads/main | cut -f1)" == "$sha" ]]
