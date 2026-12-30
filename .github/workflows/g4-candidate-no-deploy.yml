@@ -1,0 +1,37 @@
+name: TripOh G4 isolated candidate preflight (no deployment)
+on:
+  push:
+    branches:
+      - to-db-g4-003u-isolated-20261231
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.repository == 'ai-tripoh/ai-tripoh.github.io' && github.ref == 'refs/heads/to-db-g4-003u-isolated-20261231'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch exact candidate and approved photo baseline
+        env:
+          SOURCE_SHA: 5c2d1814b103859eda0abc646b2cf8a55fe5a478
+          BASE_SHA: 39d759ee79e5dc52f29af1d28f64f1b9f45c0d9d
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" remote add origin https://github.com/ohyaksa/tripoh.git
+          git -C "$RUNNER_TEMP/upstream" fetch --depth=1 origin "$SOURCE_SHA" "$BASE_SHA"
+          git -C "$RUNNER_TEMP/upstream" checkout --detach "$SOURCE_SHA"
+          test "$(git -C "$RUNNER_TEMP/upstream" rev-parse HEAD)" = "$SOURCE_SHA"
+          node -e 'if(Number(process.versions.node.split(".")[0])<20)process.exit(1)'
+          node scripts/g4-candidate-preflight.mjs "$RUNNER_TEMP/upstream" "$SOURCE_SHA" "$BASE_SHA" "$RUNNER_TEMP/g4-candidate-evidence.json"
+      - name: Upload digest evidence only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: g4-candidate-no-deploy-evidence
+          path: ${{ runner.temp }}/g4-candidate-evidence.json
+          retention-days: 3
+          if-no-files-found: error
