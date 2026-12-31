@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - name: Fetch exact candidate and approved photo baseline
         env:
-          SOURCE_SHA: 5c2d1814b103859eda0abc646b2cf8a55fe5a478
+          SOURCE_SHA: 9629a5dbd9222174d0fe8cd761f5d623ba350d96
           BASE_SHA: 39d759ee79e5dc52f29af1d28f64f1b9f45c0d9d
         run: |
           set -euo pipefail
