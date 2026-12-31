@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
       - name: Fetch exact candidate and approved photo baseline
         env:
-          SOURCE_SHA: 9629a5dbd9222174d0fe8cd761f5d623ba350d96
+          SOURCE_SHA: 0fdec6454021f794041c44df618fd40610a40787
           BASE_SHA: 39d759ee79e5dc52f29af1d28f64f1b9f45c0d9d
         run: |
           set -euo pipefail
@@ -30,7 +30,7 @@ jobs:
           node scripts/g4-candidate-preflight.mjs "$RUNNER_TEMP/upstream" "$SOURCE_SHA" "$BASE_SHA" "$RUNNER_TEMP/g4-candidate-evidence.json"
       - name: Exercise exact G4 approved package and approval locks without deploying
         env:
-          SOURCE_SHA: 9629a5dbd9222174d0fe8cd761f5d623ba350d96
+          SOURCE_SHA: 0fdec6454021f794041c44df618fd40610a40787
           BASE_SHA: 39d759ee79e5dc52f29af1d28f64f1b9f45c0d9d
           GENERATION: g4-8698ab545aefb0d4fca43b129f343e13
         run: |
