@@ -1,0 +1,80 @@
+name: TripOh G4 owner-approved Pages release
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact approved upstream Main SHA (40 hex)
+        required: true
+        type: string
+      generation:
+        description: Actual initialized and verified G4 generation
+        required: true
+        type: string
+      confirmation:
+        description: PUBLISH only after owner approval and completed DB initialization
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: tripoh-pages-release
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.repository == 'ai-tripoh/ai-tripoh.github.io' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Enforce exact owner approval and stage the new generation
+        env:
+          REQUESTED_SHA: ${{ inputs.source_sha }}
+          REQUESTED_GENERATION: ${{ inputs.generation }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED_SHA: ${{ vars.TRIPOH_G4_APPROVED_SOURCE_SHA }}
+          APPROVED_GENERATION: ${{ vars.TRIPOH_G4_APPROVED_GENERATION }}
+          APPROVED_RUNTIME_DIGEST: ${{ vars.TRIPOH_G4_APPROVED_RUNTIME_DIGEST }}
+          APPROVED_PUBLISH_DIGEST: ${{ vars.TRIPOH_G4_APPROVED_PUBLISH_DIGEST }}
+          READY_GENERATION: ${{ vars.TRIPOH_G4_READY_GENERATION }}
+          BASELINE_SHA: 39d759ee79e5dc52f29af1d28f64f1b9f45c0d9d
+        run: |
+          set -euo pipefail
+          [[ "$CONFIRMATION" == PUBLISH ]]
+          [[ "$REQUESTED_SHA" =~ ^[0-9a-f]{40}$ && "$REQUESTED_SHA" == "$APPROVED_SHA" ]]
+          [[ "$REQUESTED_GENERATION" =~ ^g4-[0-9a-f]{32}$ && "$REQUESTED_GENERATION" == "$APPROVED_GENERATION" && "$REQUESTED_GENERATION" == "$READY_GENERATION" ]]
+          [[ "$APPROVED_RUNTIME_DIGEST" =~ ^[0-9a-f]{64}$ && "$APPROVED_PUBLISH_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$(git ls-remote https://github.com/ohyaksa/tripoh.git refs/heads/main | cut -f1)" == "$APPROVED_SHA" ]]
+          git init "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" fetch --depth=1 https://github.com/ohyaksa/tripoh.git "$APPROVED_SHA" "$BASELINE_SHA"
+          git -C "$RUNNER_TEMP/upstream" checkout --detach "$APPROVED_SHA"
+          node scripts/g4-approved-package.mjs locked "$RUNNER_TEMP/upstream" "$APPROVED_SHA" "$BASELINE_SHA" "$APPROVED_GENERATION" "$RUNNER_TEMP/g4-release"
+      - name: Upload approved public web tree only
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b
+        with:
+          path: ${{ runner.temp }}/g4-release/web
+          retention-days: 1
+      - name: Independently verify actual approved Pages tar
+        env:
+          APPROVED_PUBLISH_DIGEST: ${{ vars.TRIPOH_G4_APPROVED_PUBLISH_DIGEST }}
+        run: |
+          set -euo pipefail
+          python3 scripts/verify-pages-artifact.py --root "$RUNNER_TEMP/g4-release/web" --archive "$RUNNER_TEMP/artifact.tar" | tee "$RUNNER_TEMP/g4-pages-report"
+          grep -Fx "Publish digest v1: $APPROVED_PUBLISH_DIGEST" "$RUNNER_TEMP/g4-pages-report"
+  deploy:
+    if: github.repository == 'ai-tripoh/ai-tripoh.github.io' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy approved artifact
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e

@@ -28,10 +28,20 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/upstream" rev-parse HEAD)" = "$SOURCE_SHA"
           node -e 'if(Number(process.versions.node.split(".")[0])<20)process.exit(1)'
           node scripts/g4-candidate-preflight.mjs "$RUNNER_TEMP/upstream" "$SOURCE_SHA" "$BASE_SHA" "$RUNNER_TEMP/g4-candidate-evidence.json"
+      - name: Exercise exact G4 approved package and approval locks without deploying
+        env:
+          SOURCE_SHA: 9629a5dbd9222174d0fe8cd761f5d623ba350d96
+          BASE_SHA: 39d759ee79e5dc52f29af1d28f64f1b9f45c0d9d
+          GENERATION: g4-8698ab545aefb0d4fca43b129f343e13
+        run: |
+          set -euo pipefail
+          node scripts/g4-approved-package.mjs candidate "$RUNNER_TEMP/upstream" "$SOURCE_SHA" "$BASE_SHA" "$GENERATION" "$RUNNER_TEMP/g4-release-evidence.json"
       - name: Upload digest evidence only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: g4-candidate-no-deploy-evidence
-          path: ${{ runner.temp }}/g4-candidate-evidence.json
+          path: |
+            ${{ runner.temp }}/g4-candidate-evidence.json
+            ${{ runner.temp }}/g4-release-evidence.json
           retention-days: 3
           if-no-files-found: error
